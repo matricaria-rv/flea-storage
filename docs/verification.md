@@ -35,5 +35,8 @@ Trash, network, and device rows were disabled for the public screenshots.
 The screenshot files contain no embedded metadata. The developer's live
 installation and default application settings were not changed by these checks.
 
-The optimized build and final native lifecycle verification are recorded for
-the release tag after the source-only package passes its publication audit.
+GitHub Actions passed the automated checks and pinned-source patch preparation.
+The additional full optimized build was stopped at the maintainer's request;
+completion of that build and a native lifecycle test with its output are not
+claimed for v0.1.0. The native smoke test above used the existing development
+build. The published release contains source and patches only.
