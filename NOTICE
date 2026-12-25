@@ -1,0 +1,22 @@
+Flea Storage is an independent, unofficial extension for Flea.
+It is not affiliated with, endorsed by, or maintained by the Flea project.
+
+Flea: https://github.com/thisisgm/flea
+Flea author: GM (thisisgm) and upstream contributors.
+Copyright (c) 2026 GM. Flea is licensed under the MIT License.
+The complete upstream MIT notice is preserved in licenses/Flea-MIT.txt.
+The patch contains context from Flea and new MIT-licensed adapter code.
+
+Flea Storage code: Copyright (c) 2026 Matricaria and contributors, MIT License.
+
+Flea dependency notices from the pinned 0.4.3 source are preserved in
+licenses/Flea-THIRD-PARTY-NOTICES.txt. This repository and its v0.1.0 source
+release do not distribute Flea executables, dependency libraries, fonts,
+Pillow, or third-party media. Building Flea locally uses its pinned Cargo.lock.
+The upstream notices include source URLs and revisions for MPL-2.0 components.
+If redistributing a built Flea binary, retain those notices and satisfy each
+component's license and source-availability requirements; do not describe the
+entire dependency bundle as exclusively MIT.
+
+Python and Pillow are runtime dependencies installed separately.
+Screenshots use synthetic sample data generated for this project.

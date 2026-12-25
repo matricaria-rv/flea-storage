@@ -1,0 +1,4 @@
+# Preserve upstream notices and patch context byte-for-byte.
+licenses/** -text -whitespace
+patches/*.patch -text -whitespace
+*.png binary

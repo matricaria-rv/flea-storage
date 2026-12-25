@@ -1,0 +1,63 @@
+[
+  {
+    "name": "demo-hdd",
+    "model": "Example HDD",
+    "kind": "HDD",
+    "size": 4000000000000,
+    "parts": [
+      {
+        "name": "media",
+        "label": "Media",
+        "size": 3000000000000,
+        "mount": "/mnt/demo-media",
+        "used": 0.6,
+        "fstype": "ext4",
+        "fs_total": 3000000000000,
+        "used_bytes": 1800000000000,
+        "available_bytes": 1200000000000
+      },
+      {
+        "name": "archive",
+        "label": "Archive",
+        "size": 1000000000000,
+        "fstype": "ext4"
+      }
+    ]
+  },
+  {
+    "name": "demo-nvme",
+    "model": "Example NVMe SSD",
+    "kind": "M.2 SSD",
+    "size": 2000000000000,
+    "parts": [
+      {
+        "name": "system",
+        "label": "System",
+        "size": 500000000000,
+        "mount": "/mnt/demo-system",
+        "used": 0.5,
+        "fstype": "btrfs",
+        "fs_total": 500000000000,
+        "used_bytes": 250000000000,
+        "available_bytes": 240000000000
+      },
+      {
+        "name": "projects",
+        "label": "Projects",
+        "size": 1000000000000,
+        "mount": "/mnt/demo-projects",
+        "used": 0.35,
+        "fstype": "ext4",
+        "fs_total": 1000000000000,
+        "used_bytes": 350000000000,
+        "available_bytes": 650000000000
+      },
+      {
+        "name": "recovery",
+        "label": "Recovery",
+        "size": 500000000000,
+        "fstype": "ntfs"
+      }
+    ]
+  }
+]

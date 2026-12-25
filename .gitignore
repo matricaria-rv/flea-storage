@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.build/
+dist/
+*.log
+.env
+.env.*
+.native-flea/
+profile/
+cache/
+*.tmp

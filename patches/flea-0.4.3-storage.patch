@@ -1,0 +1,686 @@
+diff --git i/crates/flea-gui/src/window/mod.rs w/crates/flea-gui/src/window/mod.rs
+index 8dd4ab5..89a3169 100644
+--- i/crates/flea-gui/src/window/mod.rs
++++ w/crates/flea-gui/src/window/mod.rs
+@@ -51,6 +51,7 @@ pub mod rail;
+ pub(crate) mod recent;
+ pub(crate) mod rename;
+ mod render;
++pub(crate) mod storage;
+ pub(crate) mod retry;
+ pub mod root;
+ pub(crate) mod run_card;
+diff --git i/crates/flea-gui/src/window/pane.rs w/crates/flea-gui/src/window/pane.rs
+index fb82d97..1ac3439 100644
+--- i/crates/flea-gui/src/window/pane.rs
++++ w/crates/flea-gui/src/window/pane.rs
+@@ -9,6 +9,7 @@ use gpui::{SharedString, Task};
+ use std::{cell::RefCell, rc::Rc};
+ 
+ pub(crate) struct PaneHost {
++    pub storage: super::storage::Runtime,
+     pub outline_request: Option<super::outline::Request>,
+     pub outline_used: bool,
+     /// The listing an in-place open or close left while its one mark was a lone mark the cursor carries.
+@@ -66,6 +67,7 @@ impl PaneHost {
+         typeface: Typeface,
+     ) -> Self {
+         Self {
++            storage: Default::default(),
+             outline_request: None,
+             outline_used: false,
+             outline_lone: None,
+diff --git i/crates/flea-gui/src/window/render.rs w/crates/flea-gui/src/window/render.rs
+index 19d3315..420bf5c 100644
+--- i/crates/flea-gui/src/window/render.rs
++++ w/crates/flea-gui/src/window/render.rs
+@@ -141,6 +141,11 @@ impl Render for Shell {
+             cx,
+         );
+         for side in 0..2 {
++            if let Some(storage) = self.storage_surface(side, pane_width(side), window, cx) {
++                lists.headers[side] = Some((div().into_any_element(), 0.));
++                panes[side] = Some(storage);
++                continue;
++            }
+             let search_empty = self.search_empty(side, pane_width(side), window, cx);
+             let contents = self.contents_blocks(side).map(Rc::new);
+             let state_view = self.pane_state_view(side, cx);
+diff --git i/crates/flea-gui/src/window/storage.rs w/crates/flea-gui/src/window/storage.rs
+new file mode 100644
+index 0000000..3b91c4b
+--- /dev/null
++++ w/crates/flea-gui/src/window/storage.rs
+@@ -0,0 +1,126 @@
++//! Presentation adapter for matricaria.storage; inventory and artwork stay in the plugin.
++mod data;
++mod view;
++
++use crate::state::Shell;
++use gpui::{prelude::*, AnyElement, AppContext, Context, Entity, Subscription, Window};
++
++pub(crate) const PREFIX: &str = "plugin://matricaria.storage/";
++
++#[derive(Default)]
++pub(crate) struct Runtime {
++    mounted: Option<Mounted>,
++    retried: Option<String>,
++}
++
++struct Mounted {
++    uri: String,
++    view: Entity<view::Storage>,
++    _events: Subscription,
++}
++
++impl Shell {
++    pub(crate) fn storage_surface(
++        &mut self,
++        side: usize,
++        width: f32,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) -> Option<AnyElement> {
++        let host = self.panes[side].as_ref()?;
++        let uri = host.pane.path().to_owned();
++        // Flea 0.4.3 starts the initial backend before the asynchronous place owner.
++        // Retry this plugin's initial URI once its official owner is ready.
++        let initial = uri.starts_with(PREFIX)
++            && host.pane.state.kind == crate::pane::states::Kind::Error
++            && host.storage.retried.as_deref() != Some(&uri);
++        let ready = self.plugins.host.as_ref().is_some_and(|host| {
++            let host = host.read(cx);
++            host.plugins
++                .iter()
++                .any(|p| p.manifest.id == "matricaria.storage" && host.healthy(p))
++        });
++        if initial && ready {
++            self.panes[side].as_mut()?.storage.retried = Some(uri.clone());
++            let wanted = uri.clone();
++            // Navigation runs after the frame, through the same event-loop lane as a user Reload.
++            cx.spawn_in(window, async move |this, cx| {
++                cx.background_executor()
++                    .timer(std::time::Duration::from_millis(100))
++                    .await;
++                let _ = this.update_in(cx, |shell, window, cx| {
++                    let unchanged = shell.panes[side].as_ref().is_some_and(|host| {
++                        host.pane.path() == wanted
++                            && host.pane.state.kind == crate::pane::states::Kind::Error
++                    });
++                    if unchanged {
++                        let _ = shell.step(side, super::navigate::Step::Reload, window, cx);
++                    }
++                });
++            })
++            .detach();
++        }
++        let host = self.panes[side].as_ref()?;
++        let eligible = (side == 0 || self.view == crate::window::startup::View::Dual)
++            && self.slots.covers[side].is_none()
++            && uri.starts_with(PREFIX)
++            && !host.stopped
++            && !matches!(host.pane.state.kind, crate::pane::states::Kind::Error);
++        if !eligible {
++            if let Some(old) = self.panes[side].as_mut()?.storage.mounted.take() {
++                if old.view.read(cx).focus.contains_focused(window, cx) {
++                    self.focus.focus(window, cx);
++                }
++            }
++            return None;
++        }
++        let changed = host
++            .storage
++            .mounted
++            .as_ref()
++            .is_none_or(|mounted| mounted.uri != uri);
++        if changed {
++            let had_focus = host
++                .storage
++                .mounted
++                .as_ref()
++                .is_some_and(|old| old.view.read(cx).focus.contains_focused(window, cx));
++            let take_focus = had_focus
++                || (side == self.focus_side
++                    && !self.settings.opened
++                    && !self.card_holds_keyboard(cx));
++            let view = cx.new(|cx| view::Storage::new(uri.clone(), cx));
++            if take_focus {
++                view.read(cx).focus.clone().focus(window, cx);
++            }
++            let events = cx.subscribe_in(
++                &view,
++                window,
++                move |shell, _, event: &view::Navigate, window, cx| {
++                    shell.focus_side = side;
++                    let _ = shell.step(side, event.0.clone(), window, cx);
++                },
++            );
++            self.panes[side].as_mut()?.storage.mounted = Some(Mounted {
++                uri,
++                view,
++                _events: events,
++            });
++        }
++        let host = self.panes[side].as_mut()?;
++        host.drawn_view = None;
++        host.drawn_list = false;
++        let view = host.storage.mounted.as_ref()?.view.clone();
++        view.update(cx, |view, _| view.width = width);
++        if side == self.focus_side
++            && self.focus.is_focused(window)
++            && self.keyboard.context == flea::keys::Context::Listing
++            && !self.settings.opened
++            && !self.card_holds_keyboard(cx)
++            && !self.menu_opened()
++        {
++            view.read(cx).focus.clone().focus(window, cx);
++        }
++        Some(view.into_any_element())
++    }
++}
+diff --git i/crates/flea-gui/src/window/storage/data.rs w/crates/flea-gui/src/window/storage/data.rs
+new file mode 100644
+index 0000000..610989c
+--- /dev/null
++++ w/crates/flea-gui/src/window/storage/data.rs
+@@ -0,0 +1,122 @@
++//! Bounded background reads of the plugin's atomic page sidecar.
++use flea::jsondoc::{self, Json};
++use std::{io::Read, path::PathBuf};
++
++#[derive(Clone, Debug, Default, PartialEq)]
++pub(super) struct Item {
++    pub title: String,
++    pub subtitle: String,
++    pub status: String,
++    pub icon: PathBuf,
++    pub target: String,
++}
++
++#[derive(Clone, Debug, Default, PartialEq)]
++pub(super) struct Page {
++    pub title: String,
++    pub subtitle: String,
++    pub icon: Option<PathBuf>,
++    pub detail: bool,
++    pub empty: String,
++    pub items: Vec<Item>,
++}
++
++pub(super) fn root() -> PathBuf {
++    std::env::var_os("FLEA_STORAGE_ROOT")
++        .map(PathBuf::from)
++        .unwrap_or_else(|| {
++            std::env::var_os("XDG_CACHE_HOME")
++                .map(PathBuf::from)
++                .unwrap_or_else(|| {
++                    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache")
++                })
++                .join("flea-storage")
++        })
++}
++
++fn text(doc: &Json, key: &str) -> String {
++    doc.get(key).and_then(Json::as_str).unwrap_or("").to_owned()
++}
++
++fn icon(doc: &Json, folder: &std::path::Path) -> Option<PathBuf> {
++    let name = text(doc, "icon");
++    let hash = name.strip_suffix(".png")?;
++    (hash.len() == 24 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then(|| folder.join(name))
++}
++
++pub(super) fn parse(input: &str, uri: &str, folder: &std::path::Path) -> Option<Page> {
++    let doc = jsondoc::parse(input).ok()?;
++    if doc.get("version").and_then(Json::as_f64) != Some(1.) {
++        return None;
++    }
++    let page = doc.get("pages")?.get(uri)?;
++    let entries = page.get("items")?.as_array()?;
++    if entries.len() > 1024 {
++        return None;
++    }
++    let mut items = Vec::with_capacity(entries.len());
++    for entry in entries {
++        let target = text(entry, "target");
++        if !target.is_empty()
++            && !target.starts_with(super::PREFIX)
++            && !(target.starts_with('/') && !target.contains('\0'))
++        {
++            return None;
++        }
++        items.push(Item {
++            title: text(entry, "title"),
++            subtitle: text(entry, "subtitle"),
++            status: text(entry, "status"),
++            icon: icon(entry, folder)?,
++            target,
++        });
++    }
++    Some(Page {
++        title: text(page, "title"),
++        subtitle: text(page, "subtitle"),
++        icon: icon(page, folder),
++        detail: page.get("detail").and_then(Json::as_bool) == Some(true),
++        empty: text(page, "empty"),
++        items,
++    })
++}
++
++pub(super) fn read(uri: &str) -> Option<Page> {
++    let root = root();
++    let mut input = String::new();
++    std::fs::File::open(root.join("pages.json"))
++        .ok()?
++        .take(1_048_577)
++        .read_to_string(&mut input)
++        .ok()?;
++    if input.len() > 1_048_576 {
++        return None;
++    }
++    parse(&input, uri, &root.join("assets"))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn only_storage_pages_and_local_targets() {
++        let document = r#"{"version":1,"pages":{"plugin://matricaria.storage/":{"title":"Storage","items":[{"title":"Disk","icon":"0123456789abcdef01234567.png","target":"/mnt/disk"}]}}}"#;
++        let path = std::path::Path::new("/cache/assets");
++        let page = parse(document, super::super::PREFIX, path).unwrap();
++        assert_eq!(page.items[0].target, "/mnt/disk");
++        assert!(parse(document, "file:///tmp", path).is_none());
++        assert!(parse(
++            &document.replace("/mnt/disk", "https://host"),
++            super::super::PREFIX,
++            path
++        )
++        .is_none());
++        assert!(parse(
++            &document.replace("0123456789abcdef01234567.png", "../escape.png"),
++            super::super::PREFIX,
++            path
++        )
++        .is_none());
++    }
++}
+diff --git i/crates/flea-gui/src/window/storage/view.rs w/crates/flea-gui/src/window/storage/view.rs
+new file mode 100644
+index 0000000..00557aa
+--- /dev/null
++++ w/crates/flea-gui/src/window/storage/view.rs
+@@ -0,0 +1,287 @@
++//! Independent Storage layout; no global view settings or file delegates are changed.
++#[cfg(test)]
++mod tests;
++use super::data::{self, Page};
++use crate::{palette::Theme, window::navigate::Step};
++use gpui::{
++    div, img, prelude::*, px, AppContext, Context, EventEmitter, FocusHandle, KeyDownEvent,
++    MouseButton, Render, ScrollStrategy, Task, UniformListScrollHandle, Window,
++};
++use std::{sync::Arc, time::Duration};
++
++pub(super) struct Navigate(pub Step);
++pub(super) struct Storage {
++    pub focus: FocusHandle,
++    pub width: f32,
++    page: Option<Arc<Page>>,
++    cursor: usize,
++    scroll: UniformListScrollHandle,
++    _poll: Task<()>,
++}
++impl EventEmitter<Navigate> for Storage {}
++
++impl Storage {
++    pub fn new(uri: String, cx: &mut Context<Self>) -> Self {
++        let read_uri = uri.clone();
++        let task = cx.spawn(async move |this, cx| loop {
++            let uri = read_uri.clone();
++            let page = cx
++                .background_spawn(async move { data::read(&uri).map(Arc::new) })
++                .await;
++            if this
++                .update(cx, |view, cx| {
++                    if view.page != page {
++                        view.cursor = view
++                            .cursor
++                            .min(page.as_ref().map_or(0, |p| p.items.len().saturating_sub(1)));
++                        view.page = page;
++                        cx.notify();
++                    }
++                })
++                .is_err()
++            {
++                break;
++            }
++            cx.background_executor().timer(Duration::from_secs(2)).await;
++        });
++        Self {
++            focus: cx.focus_handle(),
++            width: 600.,
++            page: None,
++            cursor: 0,
++            scroll: UniformListScrollHandle::new(),
++            _poll: task,
++        }
++    }
++
++    fn open(&self, index: usize, cx: &mut Context<Self>) {
++        if let Some(item) = self.page.as_ref().and_then(|p| p.items.get(index)) {
++            if !item.target.is_empty() {
++                cx.emit(Navigate(Step::Open(item.target.clone())));
++            }
++        }
++    }
++
++    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
++        let modifiers = event.keystroke.modifiers;
++        if modifiers.control || modifiers.platform {
++            return;
++        }
++        if modifiers.alt {
++            let step = match event.keystroke.key.as_str() {
++                "left" => Step::Back,
++                "right" => Step::Forward,
++                "up" => Step::Up,
++                _ => return,
++            };
++            cx.emit(Navigate(step));
++            cx.stop_propagation();
++            return;
++        }
++        let count = self.page.as_ref().map_or(0, |p| p.items.len());
++        let columns = if self.page.as_ref().is_some_and(|p| p.detail) {
++            1
++        } else {
++            (self.width / 220.).floor().max(1.) as usize
++        };
++        match event.keystroke.key.as_str() {
++            "enter" => self.open(self.cursor, cx),
++            "backspace" => cx.emit(Navigate(Step::Up)),
++            "left" => self.cursor = self.cursor.saturating_sub(1),
++            "right" => self.cursor = (self.cursor + 1).min(count.saturating_sub(1)),
++            "up" => self.cursor = self.cursor.saturating_sub(columns),
++            "down" => self.cursor = (self.cursor + columns).min(count.saturating_sub(1)),
++            "home" => self.cursor = 0,
++            "end" => self.cursor = count.saturating_sub(1),
++            "tab" | "escape" | "f5" => return,
++            _ => {
++                cx.stop_propagation();
++                return;
++            }
++        }
++        self.scroll
++            .scroll_to_item(self.cursor / columns, ScrollStrategy::Nearest);
++        cx.stop_propagation();
++        cx.notify();
++    }
++}
++
++impl Render for Storage {
++    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
++        let theme = cx.try_global::<Theme>().copied().unwrap_or_default();
++        let root = div()
++            .id("flea-storage")
++            .size_full()
++            .flex()
++            .flex_col()
++            .text_color(theme.foreground)
++            .track_focus(&self.focus)
++            .on_key_down(cx.listener(Self::key))
++            .on_mouse_down(
++                MouseButton::Left,
++                cx.listener(|this, _, window, cx| this.focus.focus(window, cx)),
++            )
++            .on_scroll_wheel(|_, _, cx| cx.stop_propagation());
++        let Some(page) = self.page.clone() else {
++            return root.child(
++                div()
++                    .p(px(20.))
++                    .child("Storage: очікування даних / Waiting for data"),
++            );
++        };
++        let detail = page.detail;
++        let header = div()
++            .debug_selector(|| "storage-header".into())
++            .flex_none()
++            .flex()
++            .items_center()
++            .gap(px(20.))
++            .p(px(16.))
++            .when_some(page.icon.clone(), |header, icon| {
++                header.child(
++                    img(icon)
++                        .w(px(210.))
++                        .h(px(150.))
++                        .object_fit(gpui::ObjectFit::Contain)
++                        .flex_shrink_0(),
++                )
++            })
++            .child(
++                div()
++                    .flex_1()
++                    .min_w_0()
++                    .flex()
++                    .flex_col()
++                    .gap(px(8.))
++                    .child(div().text_size(px(20.)).child(page.title.clone()))
++                    .child(
++                        div()
++                            .text_size(px(12.))
++                            .text_color(theme.muted)
++                            .child(page.subtitle.clone()),
++                    ),
++            );
++        if page.items.is_empty() {
++            return root
++                .child(header)
++                .child(div().p(px(20.)).child(page.empty.clone()));
++        }
++        let columns = if detail {
++            1
++        } else {
++            (self.width / 220.).floor().max(1.) as usize
++        };
++        let groups = page.items.len().div_ceil(columns);
++        let list = gpui::uniform_list(
++            "storage-items",
++            groups,
++            cx.processor(|view, range: std::ops::Range<usize>, _, cx| {
++                range.map(|group| view.group(group, cx)).collect()
++            }),
++        )
++        .flex_1()
++        .w_full()
++        .min_h_0()
++        .track_scroll(&self.scroll)
++        .px(px(12.));
++        root.child(header).child(list)
++    }
++}
++
++impl Storage {
++    fn group(&mut self, group: usize, cx: &mut Context<Self>) -> gpui::Div {
++        let theme = cx.try_global::<Theme>().copied().unwrap_or_default();
++        let page = self.page.as_ref().unwrap();
++        let detail = page.detail;
++        let columns = if detail {
++            1
++        } else {
++            (self.width / 220.).floor().max(1.) as usize
++        };
++        let start = group * columns;
++        let items = &page.items[start..(start + columns).min(page.items.len())];
++
++        let mut row = div()
++            .w_full()
++            .h(px(if detail { 92. } else { 235. }))
++            .flex()
++            .gap(px(12.))
++            .pb(px(8.));
++        for (offset, item) in items.iter().enumerate() {
++            let index = group * columns + offset;
++            let picked = index == self.cursor;
++            let enabled = !item.target.is_empty();
++            let focus = self.focus.clone();
++            let entity = cx.entity();
++            let mut tile = div()
++                .debug_selector(move || format!("storage-tile-{index}"))
++                .id(("storage-item", index))
++                .min_w_0()
++                .border_1()
++                .border_color(if picked {
++                    theme.foreground
++                } else {
++                    theme.surface
++                })
++                .p(px(10.))
++                .gap(px(12.))
++                .flex()
++                .when(detail, |tile| tile.w_full().items_center())
++                .when(!detail, |tile| {
++                    tile.w(px(
++                        (self.width - 36. - 12. * columns as f32) / columns as f32
++                    ))
++                    .flex_col()
++                    .items_center()
++                })
++                .when(enabled, |tile| {
++                    tile.cursor_pointer().hover(|style| style.bg(theme.surface))
++                })
++                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
++                    focus.focus(window, cx);
++                    entity.update(cx, |view, cx| {
++                        view.cursor = index;
++                        view.open(index, cx);
++                        cx.notify();
++                    });
++                    cx.stop_propagation();
++                });
++            let (w, h) = if detail { (72., 48.) } else { (170., 125.) };
++            tile = tile.child(
++                img(item.icon.clone())
++                    .w(px(w))
++                    .h(px(h))
++                    .object_fit(gpui::ObjectFit::Contain)
++                    .flex_shrink_0(),
++            );
++            tile = tile.child(
++                div()
++                    .flex_1()
++                    .min_w_0()
++                    .flex()
++                    .flex_col()
++                    .gap(px(4.))
++                    .child(
++                        div()
++                            .text_size(px(14.))
++                            .child(item.title.clone())
++                            .overflow_hidden(),
++                    )
++                    .child(
++                        div()
++                            .text_size(px(12.))
++                            .text_color(theme.muted)
++                            .child(item.subtitle.clone()),
++                    )
++                    .child(
++                        div()
++                            .text_size(px(11.))
++                            .text_color(theme.muted)
++                            .child(item.status.clone()),
++                    ),
++            );
++            row = row.child(tile);
++        }
++        row
++    }
++}
+diff --git i/crates/flea-gui/src/window/storage/view/tests.rs w/crates/flea-gui/src/window/storage/view/tests.rs
+new file mode 100644
+index 0000000..bc1f68c
+--- /dev/null
++++ w/crates/flea-gui/src/window/storage/view/tests.rs
+@@ -0,0 +1,79 @@
++use super::*;
++use data::Item;
++use gpui::{TestAppContext, VisualTestContext};
++
++fn draw(cx: &mut VisualTestContext) {
++    cx.update(|window, cx| {
++        window.refresh();
++        window.draw(cx).clear(cx);
++    });
++    cx.run_until_parked();
++}
++
++fn page(detail: bool, count: usize) -> Page {
++    Page {
++        title: "Example drive".into(),
++        detail,
++        items: (0..count)
++            .map(|i| Item {
++                title: format!("Partition {i}"),
++                subtitle: "100 GB · ext4 · 50%".into(),
++                target: if i == 1 { String::new() } else { "/tmp".into() },
++                ..Default::default()
++            })
++            .collect(),
++        ..Default::default()
++    }
++}
++
++fn fixture(page: Page, cx: &mut Context<Storage>) -> Storage {
++    Storage {
++        focus: cx.focus_handle(),
++        width: 600.,
++        page: Some(Arc::new(page)),
++        cursor: 0,
++        scroll: UniformListScrollHandle::new(),
++        _poll: Task::ready(()),
++    }
++}
++
++#[gpui::test]
++fn header_stays_fixed_while_partition_list_scrolls(cx: &mut TestAppContext) {
++    let (view, cx) = cx.add_window_view(|_, cx| fixture(page(true, 100), cx));
++    cx.update(|window, cx| view.update(cx, |view, cx| view.focus.focus(window, cx)));
++    draw(cx);
++    let before = cx.debug_bounds("storage-header").unwrap();
++    let first = cx.debug_bounds("storage-tile-0").unwrap();
++    assert!(
++        first.size.width > before.size.width * 0.9,
++        "partition rows fill the panel"
++    );
++    assert!(
++        cx.debug_bounds("storage-tile-99").is_none(),
++        "offscreen rows stay unbuilt"
++    );
++    cx.simulate_keystrokes("end");
++    draw(cx);
++    assert_eq!(view.read_with(cx, |view, _| view.cursor), 99);
++    assert_eq!(before, cx.debug_bounds("storage-header").unwrap());
++    assert!(cx.debug_bounds("storage-tile-99").is_some());
++    assert!(cx.debug_bounds("storage-tile-0").is_none());
++}
++
++#[gpui::test]
++fn mounted_partition_emits_native_navigation_unmounted_does_not(cx: &mut TestAppContext) {
++    let (view, cx) = cx.add_window_view(|_, cx| fixture(page(true, 2), cx));
++    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
++    let sink = events.clone();
++    let subscription = cx.update(|_, cx| {
++        cx.subscribe(&view, move |_, event: &Navigate, _| {
++            sink.borrow_mut().push(event.0.clone());
++        })
++    });
++    cx.update(|window, cx| view.update(cx, |view, cx| view.focus.focus(window, cx)));
++    draw(cx);
++    cx.simulate_keystrokes("enter down enter");
++    cx.run_until_parked();
++    assert_eq!(*events.borrow(), vec![Step::Open("/tmp".into())]);
++    drop(subscription);
++}

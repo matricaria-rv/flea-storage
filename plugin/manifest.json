@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "id": "matricaria.storage",
+  "name": "Storage",
+  "version": "0.1.0",
+  "author": "Matricaria",
+  "license": "MIT",
+  "description": "Physical drive overview and partition usage in Flea.",
+  "kinds": [
+    "place",
+    "rail-section"
+  ],
+  "entryPoints": {
+    "run": "bin/run"
+  },
+  "railSection": {
+    "title": "Storage",
+    "refreshSec": 30
+  },
+  "access": [
+    "exec:lsblk",
+    "exec:findmnt"
+  ],
+  "schema": [
+    {
+      "key": "language",
+      "label": "Language",
+      "type": "choice",
+      "defaultValue": "uk",
+      "options": [
+        {
+          "value": "uk",
+          "label": "Українська"
+        },
+        {
+          "value": "en",
+          "label": "English"
+        }
+      ]
+    },
+    {
+      "key": "color_mode",
+      "label": "Колір заповненості",
+      "type": "choice",
+      "defaultValue": "theme",
+      "options": [
+        {
+          "value": "theme",
+          "label": "Акцент теми"
+        },
+        {
+          "value": "mono",
+          "label": "Монохромний"
+        },
+        {
+          "value": "custom",
+          "label": "Власний"
+        }
+      ]
+    },
+    {
+      "key": "custom_color",
+      "label": "Власний колір (#RRGGBB)",
+      "type": "string",
+      "defaultValue": "#82aeb0"
+    },
+    {
+      "key": "scale",
+      "label": "Розмір зображення",
+      "type": "choice",
+      "defaultValue": "large",
+      "options": [
+        {
+          "value": "compact",
+          "label": "Компактний"
+        },
+        {
+          "value": "normal",
+          "label": "Звичайний"
+        },
+        {
+          "value": "large",
+          "label": "Великий"
+        }
+      ]
+    },
+    {
+      "key": "circular_fill",
+      "label": "Заповнення кругових діаграм",
+      "type": "choice",
+      "defaultValue": "sweep",
+      "options": [
+        {
+          "value": "sweep",
+          "label": "По колу"
+        },
+        {
+          "value": "radial",
+          "label": "Від центру"
+        }
+      ]
+    },
+    {
+      "key": "rect_fill",
+      "label": "Заповнення прямокутних діаграм",
+      "type": "choice",
+      "defaultValue": "vertical",
+      "options": [
+        {
+          "value": "vertical",
+          "label": "Знизу вгору"
+        },
+        {
+          "value": "horizontal",
+          "label": "Зліва направо"
+        }
+      ]
+    },
+    {
+      "key": "labels",
+      "label": "Назви розділів на діаграмі",
+      "type": "boolean",
+      "defaultValue": true
+    },
+    {
+      "key": "show_model",
+      "label": "Показувати модель накопичувача",
+      "type": "boolean",
+      "defaultValue": false
+    },
+    {
+      "key": "sidebar_partitions",
+      "label": "Показувати розділи також у бічній панелі",
+      "type": "boolean",
+      "defaultValue": false
+    }
+  ],
+  "mark": "mark.svg",
+  "place": {
+    "label": "Огляд",
+    "glyph": "drive",
+    "title": "Storage"
+  }
+}
