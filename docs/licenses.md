@@ -1,4 +1,4 @@
-# License review for v0.1.0
+# License review for v0.1.1
 
 Flea Storage is an independent, unofficial extension, not an upstream Flea release.
 
@@ -17,7 +17,7 @@ verbatim; it is not replaced with Storage's authorship.
 
 Flea's generated dependency notice lists Apache-2.0, BSD-2-Clause, BSD-3-Clause,
 CC0-1.0, ISC, MIT, MPL-2.0, Unicode-3.0, and Zlib terms. This does not make the
-whole compiled dependency bundle exclusively MIT. The v0.1.0 GitHub release
+whole compiled dependency bundle exclusively MIT. The v0.1.1 GitHub release
 distributes source and patches only. It does not distribute the locally built
 Flea binaries or their linked libraries.
 

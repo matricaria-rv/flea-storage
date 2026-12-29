@@ -1,10 +1,10 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "upstream_url": "https://github.com/thisisgm/flea.git",
   "upstream_ref": "v0.4.3",
   "upstream_commit": "fd5fa19719ee54bdc5fa8e4d07d4764d7274e142",
   "patch": "patches/flea-0.4.3-storage.patch",
-  "patch_sha256": "adff376dae132e10649e131edc3a27426bec7de68ddb35fdced4f946ed2ed758",
+  "patch_sha256": "32e1b4f6bebdbf6742795ed68b2afab38648891febc7098b638608275b7332d6",
   "upstream_license_sha256": "d2a2191fc6fa3fb43cd6dfe0a7b156ded8f4a5e23c498ef1111788c37ec4f0c4",
   "upstream_notices_sha256": "b129c24db99119fe76e83b3d2b837263f411694a64ec60cda8173a82c5b027bf"
 }

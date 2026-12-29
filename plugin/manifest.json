@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "matricaria.storage",
   "name": "Storage",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Matricaria",
   "license": "MIT",
   "description": "Physical drive overview and partition usage in Flea.",
@@ -19,7 +19,8 @@
   },
   "access": [
     "exec:lsblk",
-    "exec:findmnt"
+    "exec:findmnt",
+    "exec:udevadm"
   ],
   "schema": [
     {

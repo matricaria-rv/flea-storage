@@ -1,4 +1,4 @@
-"""Flea Storage v0.1.0 — read-only inventory and plugin-owned Storage pages."""
+"""Flea Storage — read-only inventory and plugin-owned Storage pages."""
 from __future__ import annotations
 import argparse
 from functools import lru_cache
@@ -40,15 +40,54 @@ def command(*args):
     return json.loads(subprocess.check_output(args, timeout=3, text=True))
 
 
-def drive_kind(n):
-    name, tran, typ = n.get('name',''), n.get('tran'), n.get('type')
+def flag(value):
+    """lsblk/udev booleans may be JSON booleans, integers, or strings."""
+    return str(value).lower() in ('true', '1', 'yes')
+
+
+def usb_properties(name):
+    """Optional, read-only evidence; do not retain serials or unrelated properties."""
+    if not re.fullmatch(r'[a-zA-Z0-9_-]+', name):
+        return {}
+    try:
+        output = subprocess.check_output(
+            ['udevadm', 'info', '--query=property', '--name=/dev/' + name],
+            text=True, timeout=1, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    keys = {'ID_BUS', 'ID_MODEL', 'ID_ATA', 'ID_ATA_ROTATION_RATE_RPM',
+            'ID_DRIVE_FLASH', 'ID_DRIVE_THUMB', 'ID_DRIVE_FLASH_SD',
+            'ID_DRIVE_FLASH_CF', 'ID_DRIVE_FLASH_MMC', 'ID_DRIVE_FLASH_MS'}
+    return {key: value for line in output.splitlines()
+            for key, sep, value in [line.partition('=')] if sep and key in keys}
+
+
+def drive_kind(n, properties=None):
+    props = properties or {}
+    name, tran, typ = n.get('name',''), (n.get('tran') or props.get('ID_BUS') or '').lower(), n.get('type')
     if typ == 'rom' or name.startswith('sr'): return 'DVD'
     if name.startswith('fd'): return 'FDD'
-    if name.startswith('mmcblk'): return 'SD' if n.get('rm') else 'eMMC'
+    if name.startswith('mmcblk'): return 'SD' if flag(n.get('rm')) else 'eMMC'
     if tran == 'nvme' or name.startswith('nvme'): return 'M.2 SSD'
-    if n.get('rota') is True or n.get('rota') == 1: return 'HDD'
-    if tran == 'usb': return 'USB'
-    if n.get('rota') is False or n.get('rota') == 0: return 'SATA SSD' if tran in ('sata','ata') else 'SSD'
+    if tran == 'usb':
+        if any(flag(props.get('ID_DRIVE_FLASH_' + card)) for card in ('SD', 'CF', 'MMC', 'MS')):
+            return 'SD'
+        # ATA passthrough and explicit SSD models identify enclosed drives even
+        # when a bridge marks them removable. USB ROTA alone is often wrong.
+        rpm = str(props.get('ID_ATA_ROTATION_RATE_RPM', ''))
+        if rpm.isdigit(): return 'USB HDD' if int(rpm) > 1 else 'USB SSD'
+        model = (n.get('model') or props.get('ID_MODEL') or '').replace('_', ' ')
+        if re.search(r'\bHDD\b|hard[ -]?(?:drive|disk)', model, re.I): return 'USB HDD'
+        if re.search(r'\b(?:SSD|NVME)\b|M\.2', model, re.I): return 'USB SSD'
+        if flag(props.get('ID_ATA')):
+            return 'USB HDD' if flag(n.get('rota')) else 'USB SSD' if n.get('rota') is not None else 'USB Drive'
+        known_flash = re.search(r'flash(?:\s*(?:drive|disk))?|thumb\s*drive|datatraveler|cruzer|jetflash|jumpdrive|ultra\s*(?:fit|flair)', model, re.I)
+        if flag(props.get('ID_DRIVE_THUMB')) or flag(props.get('ID_DRIVE_FLASH')) or known_flash or flag(n.get('rm')):
+            return 'USB Flash'
+        if n.get('rota') is not None: return 'USB HDD' if flag(n['rota']) else 'USB SSD'
+        return 'USB Drive'
+    if n.get('rota') is not None:
+        return 'HDD' if flag(n['rota']) else 'SATA SSD' if tran in ('sata','ata') else 'SSD'
     return 'Unknown'
 
 
@@ -106,6 +145,7 @@ def usage(path):
 
 
 def inventory(nodes=None, mounts=None):
+    live = nodes is None
     if nodes is None:
         nodes = command('lsblk','--json','--bytes','-o','NAME,PATH,TYPE,ROTA,TRAN,RM,MODEL,SIZE,FSTYPE,LABEL,MOUNTPOINTS').get('blockdevices',[])
     if mounts is None: mounts = mount_table()
@@ -146,7 +186,8 @@ def inventory(nodes=None, mounts=None):
         # Metadata and unallocated space are not free space in a filesystem.
         leftover=total-sum(p.size for p in parts)
         if leftover>max(total*.002,1024*1024): parts.append(Partition('unallocated','—',leftover))
-        result.append(Drive(name,(n.get('model') or name).strip(),drive_kind(n),total,parts))
+        props = usb_properties(name) if live and n.get('tran') == 'usb' else {}
+        result.append(Drive(name,(n.get('model') or name).strip(),drive_kind(n, props),total,parts))
     return result
 
 
@@ -231,7 +272,7 @@ def render(drive, colors, language='uk', detail=False, settings=None, artwork=Fa
                 text(tx,ty-15,p.label[:11],23,contrast=True)
                 text(tx,ty+15,value,24,contrast=True)
             a+=span
-    def rectangular(rect):
+    def rectangular(rect, vertical=False):
         if not drive.parts:return
         for p,(x,y,w,h) in split_rect(sorted(drive.parts,key=lambda p:-p.size),rect):
             gap=min(3,w*.18,h*.18); b=(round(x+gap),round(y+gap),round(x+w-gap),round(y+h-gap))
@@ -240,14 +281,14 @@ def render(drive, colors, language='uk', detail=False, settings=None, artwork=Fa
             if p.used is None:
                 mask=Image.new('L',im.size); ImageDraw.Draw(mask).rectangle(b,fill=255); hatch(mask)
             elif p.used>0:
-                if settings.get('rect_fill')=='horizontal':dr.rectangle((b[0],b[1],round(b[0]+(b[2]-b[0])*p.used),b[3]),fill=fill)
+                if not vertical and settings.get('rect_fill')=='horizontal':dr.rectangle((b[0],b[1],round(b[0]+(b[2]-b[0])*p.used),b[3]),fill=fill)
                 else:dr.rectangle((b[0],round(b[3]-(b[3]-b[1])*p.used),b[2],b[3]),fill=fill)
             if w>80 and h>59 and settings.get('labels',True):
                 name=p.label[:max(3,int(w/13))]; text(x+w/2,y+h/2-14,name,22,contrast=True)
                 text(x+w/2,y+h/2+14,('—' if p.used is None else f'{p.used:.0%}'),23,contrast=True)
-    if drive.kind in ('HDD','FDD','DVD'):
+    if drive.kind in ('HDD','USB HDD','FDD','DVD'):
         cx,cy=320,225; outer=160 if drive.kind!='DVD' else 180
-        if drive.kind=='HDD':
+        if drive.kind in ('HDD','USB HDD'):
             box((116,25,524,420),5)
             for x,y,sx,sy in [(116,25,1,1),(524,25,-1,1),(116,420,1,-1),(524,420,-1,-1)]:
                 dr.line((x,y+sy*25,x+sx*25,y),fill=soft,width=3)
@@ -261,8 +302,8 @@ def render(drive, colors, language='uk', detail=False, settings=None, artwork=Fa
         dr.line([(175,25),(284,25),(284,38),(298,49),(342,49),(356,38),(356,25),(465,25),(465,420),(238,420),(238,390),(218,390),(218,420),(175,420),(175,25)],fill=line,width=3,joint='curve')
         box((190,65,450,365),5,soft,2); rectangular((197,72,246,286))
         for x in range(256,455,15): dr.line((x,390,x,417),fill=soft,width=3)
-    elif drive.kind=='USB':
-        box((230,25,410,345),5); rectangular((242,40,156,290)); box((246,345,394,420),2)
+    elif drive.kind in ('USB', 'USB Flash'):
+        box((230,25,410,345),5); rectangular((242,40,156,290), vertical=True); box((246,345,394,420),2)
         for x in (269,343): box((x,369,x+28,390),2,soft,3)
     elif drive.kind=='SD':
         dr.line([(175,420),(175,110),(260,25),(465,25),(465,420),(175,420)],fill=line,width=3,joint='curve'); rectangular((194,119,252,281))

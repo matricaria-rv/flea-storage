@@ -93,13 +93,11 @@ def build_pages(drives, folder, settings):
         target = URI + key
         icon = asset(render(drive, colors, settings=settings, artwork=True), folder)
         info = f'{drive.kind} · {human(drive.size)} · /dev/{drive.name}'
-        title = drive.model if settings.get('show_model') else f'{drive.kind} · {drive.name}'
         stats = drive_usage(drive, uk)
         scope = 'змонтовані ФС' if uk else 'mounted filesystems'
         lines = stats.splitlines()
-        # Three text lines fit Flea's existing large tile; no extra UI patch is needed.
-        item = {'name': key, 'title': title + ' · ' + human(drive.size),
-                'subtitle': ('ФС · ' if uk else 'FS · ') + lines[0],
+        item = {'name': key, 'title': f'{drive.kind} · {human(drive.size)}',
+                'device': drive.name, 'subtitle': lines[0],
                 'status': lines[1] if len(lines) > 1 else '',
                 'icon': icon, 'target': target, 'size': drive.size}
         overview['items'].append(item)

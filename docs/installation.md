@@ -2,7 +2,7 @@
 
 ## Supported base
 
-Flea Storage v0.1.0 retains the working experimental Storage implementation,
+Flea Storage v0.1.1 retains the working experimental Storage implementation,
 including mounted-first sorting, capacity/usage figures, theme following, and
 the standard XDG directory shortcuts. The release number starts a new public
 version series; it does not imply a downgrade of these features.
@@ -20,6 +20,8 @@ preview resources. Build dependencies are those of that exact upstream release.
 On Omarchy/Arch, install Flea 0.4.3, `base-devel`, `rust`, `git`, `pkgconf`,
 `python`, `python-pillow`, and util-linux. Rust must meet upstream's 1.99 floor.
 The installer does not use sudo or install system packages on your behalf.
+`udevadm` (from systemd on Arch) improves USB device classification. It is optional;
+when unavailable, transport, removable-media flags and model hints remain usable.
 On other Linux distributions, install equivalent upstream runtime and development
 packages first. The project does not claim Windows or macOS support.
 

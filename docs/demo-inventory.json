@@ -59,5 +59,24 @@
         "fstype": "ntfs"
       }
     ]
+  },
+  {
+    "name": "demo-usb",
+    "model": "Example USB Flash",
+    "kind": "USB Flash",
+    "size": 16000000000,
+    "parts": [
+      {
+        "name": "demo-usb1",
+        "label": "USB Data",
+        "size": 16000000000,
+        "mount": "/mnt/demo-usb",
+        "used": 0.56,
+        "fstype": "vfat",
+        "fs_total": 16000000000,
+        "used_bytes": 8960000000,
+        "available_bytes": 7040000000
+      }
+    ]
   }
 ]

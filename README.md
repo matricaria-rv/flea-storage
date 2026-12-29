@@ -12,6 +12,7 @@ not affiliated with or endorsed by the upstream Flea project.
 - Mounted devices first, then largest to smallest; unallocated space last.
 - Open mounted partitions in the same pane, with normal Flea navigation.
 - Omarchy theme colors, standard XDG Places, and optional sidebar shortcuts.
+- USB flash detection and distinct connector artwork; USB HDDs/SSDs stay separate.
 
 Storage is read-only: it does not mount, format, or modify devices. Drive totals
 cover known mounted filesystems; unknown usage is never reported as free space.
@@ -32,7 +33,7 @@ Tested on Omarchy/Arch Linux, x86_64. Other upstream versions are rejected.
 ```bash
 git clone https://github.com/matricaria-rv/flea-storage.git
 cd flea-storage
-git checkout v0.1.0
+git checkout v0.1.1
 ./install.sh
 ~/.local/bin/flea-storage
 ```
@@ -68,7 +69,12 @@ Flea files; the UI adapter lives in separate modules. The patch is kept in
 
 Flea Storage is MIT-licensed. Upstream Flea's MIT copyright and dependency
 notices are preserved in [`licenses/`](licenses/) and [`NOTICE`](NOTICE).
-The `v0.1.0` release contains source, not precompiled Flea binaries.
+The release contains source, not precompiled Flea binaries.
+
+USB classification combines transport, removable-media flags, model hints, and
+optional `udevadm` properties. Enclosed ATA drives and explicit HDD/SSD models
+take priority over removable flags. Unknown USB bridges may expose insufficient
+information; no capacity cutoff or hotplug flag alone identifies a flash drive.
 
 See [installation details](docs/installation.md), [license review](docs/licenses.md),
 and [contributing](CONTRIBUTING.md). Run tests with

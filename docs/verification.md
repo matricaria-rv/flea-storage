@@ -40,3 +40,26 @@ The additional full optimized build was stopped at the maintainer's request;
 completion of that build and a native lifecycle test with its output are not
 claimed for v0.1.0. The native smoke test above used the existing development
 build. The published release contains source and patches only.
+
+## v0.1.1 local checks
+
+- 34 Python tests passed, including USB flash/HDD/SSD classification, string-valued
+  flags, misleading rotational flags, optional udev fallback, privacy filtering,
+  connector artwork, vertical fill, separate device-name fields, and lifecycle checks.
+- Four Rust/GPUI Storage tests passed. The layout regression draws the real adapter
+  at widths of 220, 600 and 1000 logical pixels, scale factors of 1, 1.5 and 2, and
+  English/Ukrainian labels: all 18 combinations keep text inside equal-height cards.
+  Existing fixed-header scrolling and mounted-partition navigation tests still pass.
+- The connected removable USB device that reported rotational media was correctly
+  identified as USB Flash. No serial numbers or real device inventory were published.
+- The final adapter patch applies to a fresh clone of the exact supported Flea
+  commit. The original eight integration hook lines are unchanged.
+- A native development build completed with the locked dependency graph. Its
+  source files were checked against the freshly prepared patch before generating
+  binary checksums. The real isolated installation upgraded from 0.1.0 to 0.1.1,
+  retained plugin preferences, regenerated Storage pages, and started successfully
+  through the installed launcher and native IPC. An ordinary local folder also
+  opened successfully. No fake CLI was used for this upgrade check.
+- The README overview was recaptured from the native 0.1.1 window on an isolated
+  workspace, using only the synthetic HDD, NVMe SSD and USB flash inventory.
+  The inspected PNG has no embedded metadata or personal window content.

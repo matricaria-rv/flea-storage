@@ -25,6 +25,10 @@ after the frame, once the official place owner is ready. No global view mode or
 ordinary file delegate is changed. The adapter is limited to
 `plugin://matricaria.storage/`.
 
+v0.1.1 changes only the separate adapter modules: an optional device-name field,
+equal-height cards, single-line text bounds, and regression tests across languages,
+window widths, and display scales. The eight hook lines remain unchanged.
+
 Inventory, filesystem usage, drive classification, artwork, page data, and
 sorting remain in the Python plugin. QML files in upstream are not patched:
 this supported release uses the GPUI frontend.

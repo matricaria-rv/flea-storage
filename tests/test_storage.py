@@ -3,12 +3,71 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'plugin/bin'))
-from storage import Drive, Partition, drive_kind, inventory, split_rect, render, refresh, palette, navigation_target, render_partition, filesystem_usage
+from storage import Drive, Partition, drive_kind, inventory, split_rect, render, refresh, palette, navigation_target, render_partition, filesystem_usage, usb_properties
 
 class StorageTests(unittest.TestCase):
     def test_kinds(self):
-        cases=[({'name':'sda','rota':True},'HDD'),({'name':'nvme0n1','tran':'nvme'},'M.2 SSD'),({'name':'sda','tran':'sata','rota':False},'SATA SSD'),({'name':'sdb','tran':'usb','rota':False},'USB'),({'name':'mmcblk0','rm':True},'SD'),({'name':'fd0'},'FDD'),({'name':'sr0','type':'rom'},'DVD')]
+        cases=[({'name':'sda','rota':True},'HDD'),({'name':'nvme0n1','tran':'nvme'},'M.2 SSD'),({'name':'sda','tran':'sata','rota':False},'SATA SSD'),({'name':'sdb','tran':'usb','rota':False,'rm':True},'USB Flash'),({'name':'mmcblk0','rm':True},'SD'),({'name':'fd0'},'FDD'),({'name':'sr0','type':'rom'},'DVD')]
         for n,k in cases:self.assertEqual(drive_kind(n),k)
+    def test_usb_classification_uses_removability_and_physical_evidence(self):
+        base = {'name': 'sdb', 'tran': 'usb', 'type': 'disk'}
+        cases = [
+            ({'rota': True, 'rm': True, 'model': 'ProductCode'}, {}, 'USB Flash'),
+            ({'rota': '1', 'rm': '1'}, {}, 'USB Flash'),
+            ({'rota': '0', 'rm': '0'}, {}, 'USB SSD'),
+            ({'rota': True, 'rm': False, 'hotplug': True}, {}, 'USB HDD'),
+            ({'rota': False, 'rm': False, 'hotplug': True}, {}, 'USB SSD'),
+            ({'rota': None, 'rm': False}, {}, 'USB Drive'),
+            ({'rota': True, 'rm': True}, {'ID_ATA': '1'}, 'USB HDD'),
+            ({'rota': False, 'rm': True}, {'ID_ATA': '1'}, 'USB SSD'),
+            ({'rota': True, 'rm': True}, {'ID_ATA_ROTATION_RATE_RPM': '5400'}, 'USB HDD'),
+            ({'rota': True, 'rm': True}, {'ID_ATA_ROTATION_RATE_RPM': '0'}, 'USB SSD'),
+            ({'rota': True, 'rm': True, 'model': 'Portable NVMe SSD'}, {}, 'USB SSD'),
+            ({'rota': True, 'rm': True, 'model': 'External HDD'}, {}, 'USB HDD'),
+            ({'rota': True, 'rm': False, 'model': 'DataTraveler 3.0'}, {}, 'USB Flash'),
+            ({'rota': True, 'rm': False}, {'ID_DRIVE_THUMB': '1'}, 'USB Flash'),
+            ({'rota': False, 'rm': True}, {'ID_DRIVE_FLASH_SD': '1'}, 'SD'),
+            ({'tran': None, 'rm': True}, {'ID_BUS': 'usb'}, 'USB Flash'),
+        ]
+        for node, props, expected in cases:
+            with self.subTest(node=node, props=props):
+                self.assertEqual(drive_kind({**base, **node}, props), expected)
+        # Neither capacity nor hotplug alone identifies a flash drive.
+        for size in (16*10**9, 2*10**12):
+            self.assertEqual(drive_kind({**base, 'size': size, 'rm': False, 'rota': True}), 'USB HDD')
+        self.assertEqual(drive_kind({'name':'sda','tran':'sata','rota':'0'}), 'SATA SSD')
+        self.assertEqual(drive_kind({'name':'mmcblk0','rm':'0'}), 'eMMC')
+
+    def test_optional_udev_is_bounded_and_drops_private_properties(self):
+        with patch('storage.subprocess.check_output', return_value='ID_BUS=usb\nID_DRIVE_THUMB=1\nID_SERIAL=private\n') as run:
+            self.assertEqual(usb_properties('sdb'), {'ID_BUS':'usb', 'ID_DRIVE_THUMB':'1'})
+            self.assertEqual(run.call_args.kwargs['timeout'], 1)
+        with patch('storage.subprocess.check_output', side_effect=FileNotFoundError):
+            self.assertEqual(usb_properties('sdb'), {})
+        with patch('storage.subprocess.check_output') as run:
+            self.assertEqual(usb_properties('../sdb'), {})
+            run.assert_not_called()
+
+    def test_live_inventory_uses_udev_without_querying_host_for_fixtures(self):
+        node = {'name':'sdb','tran':'usb','type':'disk','size':16*10**9,'rota':True,'rm':True}
+        with patch('storage.command', return_value={'blockdevices':[node]}), patch('storage.usb_properties', return_value={'ID_ATA':'1'}) as probe:
+            self.assertEqual(inventory(mounts={})[0].kind, 'USB HDD')
+            probe.assert_called_once_with('sdb')
+        with patch('storage.usb_properties') as probe:
+            self.assertEqual(inventory([node], {})[0].kind, 'USB Flash')
+            probe.assert_not_called()
+
+    def test_usb_flash_artwork_has_connector_and_vertical_usage(self):
+        colors = ((230, 230, 230), (10, 10, 10), (255, 80, 30))
+        d = Drive('test', 'Flash', 'USB Flash', 100, [Partition('a', 'A', 100, used=.5)])
+        image = render(d, colors, settings={'labels':False, 'rect_fill':'horizontal'}, artwork=True)
+        self.assertEqual(image.size, (640, 440))
+        self.assertEqual(image.getpixel((250, 100))[:3], colors[0])
+        self.assertEqual(image.getpixel((250, 280))[:3], colors[2])
+        self.assertGreater(image.getpixel((246, 400))[3], 0)
+        self.assertEqual(image.getpixel((120, 200))[3], 0)
+        unknown = render(Drive('test','Flash','USB Flash',100,[Partition('a','A',100)]), colors, artwork=True)
+        self.assertNotEqual(unknown.tobytes(), image.tobytes())
     def test_inventory_no_mount(self):
         nodes=[{'name':'zram0','size':1000,'type':'disk'}, {'name':'sda','size':1000,'type':'disk','rota':True,'children':[{'name':'sda1','size':600,'type':'part'}]}]
         d=inventory(nodes,{})
@@ -33,7 +92,7 @@ class StorageTests(unittest.TestCase):
         # The decrypted alias may expose several mountpoints without its own findmnt alias.
         self.assertEqual(inventory(nodes,{'sda1':'/'})[0].parts[0].fstype,'btrfs')
     def test_render_all_types(self):
-        for kind in ['HDD','M.2 SSD','SATA SSD','FDD','USB','SD','DVD','Unknown']:
+        for kind in ['HDD','M.2 SSD','SATA SSD','FDD','USB','USB Flash','USB HDD','USB SSD','USB Drive','SD','DVD','Unknown']:
             d=Drive('test','Model',kind,100,[Partition('a','A',60,used=.4),Partition('b','B',40)])
             img=render(d,palette());self.assertEqual(img.size,(640,640));self.assertEqual(img.mode,'RGBA')
     def test_native_artwork_keeps_full_drive_outline(self):

@@ -180,10 +180,10 @@ index 0000000..3b91c4b
 +}
 diff --git i/crates/flea-gui/src/window/storage/data.rs w/crates/flea-gui/src/window/storage/data.rs
 new file mode 100644
-index 0000000..610989c
+index 0000000..33112ce
 --- /dev/null
 +++ w/crates/flea-gui/src/window/storage/data.rs
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,124 @@
 +//! Bounded background reads of the plugin's atomic page sidecar.
 +use flea::jsondoc::{self, Json};
 +use std::{io::Read, path::PathBuf};
@@ -191,6 +191,7 @@ index 0000000..610989c
 +#[derive(Clone, Debug, Default, PartialEq)]
 +pub(super) struct Item {
 +    pub title: String,
++    pub device: String,
 +    pub subtitle: String,
 +    pub status: String,
 +    pub icon: PathBuf,
@@ -251,6 +252,7 @@ index 0000000..610989c
 +        }
 +        items.push(Item {
 +            title: text(entry, "title"),
++            device: text(entry, "device"),
 +            subtitle: text(entry, "subtitle"),
 +            status: text(entry, "status"),
 +            icon: icon(entry, folder)?,
@@ -308,7 +310,7 @@ index 0000000..610989c
 +}
 diff --git i/crates/flea-gui/src/window/storage/view.rs w/crates/flea-gui/src/window/storage/view.rs
 new file mode 100644
-index 0000000..00557aa
+index 0000000..23c4948
 --- /dev/null
 +++ w/crates/flea-gui/src/window/storage/view.rs
 @@ -0,0 +1,287 @@
@@ -322,6 +324,10 @@ index 0000000..00557aa
 +    MouseButton, Render, ScrollStrategy, Task, UniformListScrollHandle, Window,
 +};
 +use std::{sync::Arc, time::Duration};
++
++fn columns(width: f32, detail: bool) -> usize {
++    if detail { 1 } else { ((width - 12.) / 272.).floor().max(1.) as usize }
++}
 +
 +pub(super) struct Navigate(pub Step);
 +pub(super) struct Storage {
@@ -393,11 +399,7 @@ index 0000000..00557aa
 +            return;
 +        }
 +        let count = self.page.as_ref().map_or(0, |p| p.items.len());
-+        let columns = if self.page.as_ref().is_some_and(|p| p.detail) {
-+            1
-+        } else {
-+            (self.width / 220.).floor().max(1.) as usize
-+        };
++        let columns = columns(self.width, self.page.as_ref().is_some_and(|p| p.detail));
 +        match event.keystroke.key.as_str() {
 +            "enter" => self.open(self.cursor, cx),
 +            "backspace" => cx.emit(Navigate(Step::Up)),
@@ -480,11 +482,7 @@ index 0000000..00557aa
 +                .child(header)
 +                .child(div().p(px(20.)).child(page.empty.clone()));
 +        }
-+        let columns = if detail {
-+            1
-+        } else {
-+            (self.width / 220.).floor().max(1.) as usize
-+        };
++        let columns = columns(self.width, detail);
 +        let groups = page.items.len().div_ceil(columns);
 +        let list = gpui::uniform_list(
 +            "storage-items",
@@ -507,17 +505,13 @@ index 0000000..00557aa
 +        let theme = cx.try_global::<Theme>().copied().unwrap_or_default();
 +        let page = self.page.as_ref().unwrap();
 +        let detail = page.detail;
-+        let columns = if detail {
-+            1
-+        } else {
-+            (self.width / 220.).floor().max(1.) as usize
-+        };
++        let columns = columns(self.width, detail);
 +        let start = group * columns;
 +        let items = &page.items[start..(start + columns).min(page.items.len())];
 +
 +        let mut row = div()
 +            .w_full()
-+            .h(px(if detail { 92. } else { 235. }))
++            .h(px(if detail { 92. } else { 270. }))
 +            .flex()
 +            .gap(px(12.))
 +            .pb(px(8.));
@@ -531,6 +525,9 @@ index 0000000..00557aa
 +                .debug_selector(move || format!("storage-tile-{index}"))
 +                .id(("storage-item", index))
 +                .min_w_0()
++                .h_full()
++                .overflow_hidden()
++                .flex_shrink_0()
 +                .border_1()
 +                .border_color(if picked {
 +                    theme.foreground
@@ -543,7 +540,7 @@ index 0000000..00557aa
 +                .when(detail, |tile| tile.w_full().items_center())
 +                .when(!detail, |tile| {
 +                    tile.w(px(
-+                        (self.width - 36. - 12. * columns as f32) / columns as f32
++                        ((self.width - 24. - 12. * (columns - 1) as f32) / columns as f32).max(0.)
 +                    ))
 +                    .flex_col()
 +                    .items_center()
@@ -568,31 +565,36 @@ index 0000000..00557aa
 +                    .object_fit(gpui::ObjectFit::Contain)
 +                    .flex_shrink_0(),
 +            );
++            let line = |field: &'static str, text: String, size: f32, height: f32, color| {
++                div()
++                    .debug_selector(move || format!("storage-{field}-{index}"))
++                    .w_full()
++                    .h(px(height))
++                    .flex_none()
++                    .line_height(px(height))
++                    .text_size(px(size))
++                    .text_color(color)
++                    .overflow_hidden()
++                    .whitespace_nowrap()
++                    .text_ellipsis()
++                    .child(text)
++            };
 +            tile = tile.child(
 +                div()
 +                    .flex_1()
 +                    .min_w_0()
++                    .min_h_0()
++                    .overflow_hidden()
 +                    .flex()
 +                    .flex_col()
++                    .when(!detail, |text| text.w_full())
 +                    .gap(px(4.))
-+                    .child(
-+                        div()
-+                            .text_size(px(14.))
-+                            .child(item.title.clone())
-+                            .overflow_hidden(),
-+                    )
-+                    .child(
-+                        div()
-+                            .text_size(px(12.))
-+                            .text_color(theme.muted)
-+                            .child(item.subtitle.clone()),
-+                    )
-+                    .child(
-+                        div()
-+                            .text_size(px(11.))
-+                            .text_color(theme.muted)
-+                            .child(item.status.clone()),
-+                    ),
++                    .child(line("title", item.title.clone(), 14., 20., theme.foreground))
++                    .when(!detail && !item.device.is_empty(), |text| {
++                        text.child(line("device", item.device.clone(), 11., 16., theme.muted))
++                    })
++                    .child(line("usage", item.subtitle.clone(), 12., 18., theme.muted))
++                    .child(line("available", item.status.clone(), 11., 18., theme.muted)),
 +            );
 +            row = row.child(tile);
 +        }
@@ -601,10 +603,10 @@ index 0000000..00557aa
 +}
 diff --git i/crates/flea-gui/src/window/storage/view/tests.rs w/crates/flea-gui/src/window/storage/view/tests.rs
 new file mode 100644
-index 0000000..bc1f68c
+index 0000000..f73a3e3
 --- /dev/null
 +++ w/crates/flea-gui/src/window/storage/view/tests.rs
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,123 @@
 +use super::*;
 +use data::Item;
 +use gpui::{TestAppContext, VisualTestContext};
@@ -683,4 +685,48 @@ index 0000000..bc1f68c
 +    cx.run_until_parked();
 +    assert_eq!(*events.borrow(), vec![Step::Open("/tmp".into())]);
 +    drop(subscription);
++}
++
++#[gpui::test]
++fn overview_text_stays_inside_equal_cards_at_each_scale_and_language(cx: &mut TestAppContext) {
++    let tiles = ["storage-tile-0", "storage-tile-1", "storage-tile-2"];
++    let fields = [
++        ["storage-title-0", "storage-device-0", "storage-usage-0", "storage-available-0"],
++        ["storage-title-1", "storage-device-1", "storage-usage-1", "storage-available-1"],
++        ["storage-title-2", "storage-device-2", "storage-usage-2", "storage-available-2"],
++    ];
++    let (view, cx) = cx.add_window_view(|_, cx| fixture(page(false, 3), cx));
++    for scale in [1., 1.5, 2.] {
++        cx.simulate_scale_factor_change(scale);
++        for width in [220., 600., 1000.] {
++            cx.simulate_resize(gpui::size(px(width), px(700.)));
++            for (used, available) in [
++                ("Used: 104.2 GB (50%)", "Available: 104.3 GB (50%)"),
++                ("Зайнято: 104.2 ГБ (50%)", "Доступно: 104.3 ГБ (50%)"),
++            ] {
++                view.update(cx, |view, _| {
++                    view.width = width;
++                    let mut page = page(false, 3);
++                    for item in &mut page.items {
++                        item.title = "M.2 SSD · 512 GB".into();
++                        item.device = "nvme0n1".into();
++                        item.subtitle = used.into();
++                        item.status = available.into();
++                    }
++                    view.page = Some(Arc::new(page));
++                });
++                draw(cx);
++                let first = cx.debug_bounds("storage-tile-0").unwrap();
++                for index in 0..columns(width, false) {
++                    let card = cx.debug_bounds(tiles[index]).unwrap();
++                    assert_eq!(card.size.height, first.size.height);
++                    for field in fields[index] {
++                        let text = cx.debug_bounds(field).unwrap();
++                        assert!(card.contains(&text.origin), "{field} begins inside its card");
++                        assert!(card.contains(&text.bottom_right()), "{field} ends inside its card");
++                    }
++                }
++            }
++        }
++    }
 +}

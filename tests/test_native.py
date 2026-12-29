@@ -31,6 +31,21 @@ class NativeTests(unittest.TestCase):
         self.assertEqual([r['name'] for r in rows], ['test1', 'test2'])
         self.assertTrue(all(r['kind'] == 'dir' for r in rows))
 
+    def test_card_title_and_device_have_separate_fields_in_each_language(self):
+        self.drive.name = 'nvme0n1'
+        self.drive.kind = 'M.2 SSD'
+        self.drive.size = 512*10**9
+        self.drive.model = 'A very long vendor model ' * 12
+        for language in ('uk', 'en'):
+            pages, _ = self.refresh(settings={'language': language, 'show_model': True})
+            card = pages[URI]['items'][0]
+            self.assertEqual(card['title'], 'M.2 SSD · 512 GB')
+            self.assertEqual(card['device'], 'nvme0n1')
+            self.assertNotIn('nvme0n1', card['title'])
+            self.assertNotIn('\n', card['subtitle'])
+            self.assertNotIn('\n', card['status'])
+            self.assertEqual(pages[URI+'nvme0n1']['title'], self.drive.model)
+
     def test_navigation_and_partition_facts(self):
         pages, rows = self.refresh()
         self.assertEqual(rows[0]['opens'], URI + 'test')
